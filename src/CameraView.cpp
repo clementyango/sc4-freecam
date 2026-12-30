@@ -12,6 +12,9 @@
 #include <cstring>
 #include <numbers>
 
+// Partial 32-bit game layout. Never construct or allocate this type.
+// Padding spans fields that FreeCam does not need to interpret.
+// See docs/TECHNICAL.md for the offset map and compatibility assumptions.
 class cSC4CameraControl
 {
 public:
@@ -38,6 +41,8 @@ namespace
 		float yaw[5];
 		float pitch[5];
 	};
+	// Renderer table first, camera table second. The order matters because
+	// the camera's untouched yaw entries supply the fixed projection scale.
 	constexpr uintptr_t addresses[] = { 0xabcfc4, 0xabacb8 };
 	constexpr Tables original{
 		{-0.39269909f, -0.39269909f, -0.39269909f, -0.39269909f, -0.39269909f},
@@ -64,6 +69,8 @@ namespace
 	bool SetFixedScale(bool fixed)
 	{
 		const uintptr_t table = addresses[fixed ? 1 : 0];
+		// Avoid rewriting the same operands every frame. If another plugin
+		// changed either instruction, do not overwrite its changes.
 		if (ScaleUses(table)) return true;
 		if (!ScaleUses(addresses[fixed ? 0 : 1])) return false;
 		auto begin = reinterpret_cast<void*>(scaleLoads[0]);
@@ -121,6 +128,8 @@ CameraView::CameraView()
 {
 	cISC4AppPtr app;
 	auto main = app ? app->GetMainWindow() : nullptr;
+	// Resolve the SC4 application window, then query the map child for
+	// cISC4View3DWin. GetChildAs returns a reference released below.
 	auto parent = main ? main->GetChildWindowFromID(0x6104489a) : nullptr;
 	if (parent) parent->GetChildAs(0x9a47b417, 0xfa47b3f9, reinterpret_cast<void**>(&view));
 }
@@ -177,6 +186,8 @@ bool CameraView::Apply(const Angles& angles, const std::optional<Point3>& pivot)
 	auto renderer = view ? view->GetRenderer() : nullptr;
 	auto camera = renderer ? renderer->GetCameraControl() : nullptr;
 	if (!camera) return false;
+	// Restore the exact stock float bits on reset. Recomputing them
+	// from degrees can differ by a rounding step.
 	Tables t = original;
 	const Angles defaults;
 	for (size_t i = 0; i < angles.pitch.size(); ++i) {
@@ -195,6 +206,8 @@ bool CameraView::Apply(const Angles& angles, const std::optional<Point3>& pivot)
 	// It can also move the target to enforce the vanilla scroll limits.
 	if (!updatePosition(camera, 2)) return false;
 	if (pivot && (std::abs(desired.x - camera->target.x) > 0.01f || std::abs(desired.z - camera->target.z) > 0.01f)) {
+		// Mode 0 applies the position without another full angle change,
+		// which would run the same scroll constraint a second time.
 		camera->target = desired;
 		if (!updatePosition(camera, 0)) return false;
 	}

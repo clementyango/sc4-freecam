@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-dev.5
+
+- Changed the default toggle to Ctrl+Shift+F so F8 remains available for exit to region.
+- Added Ctrl+Shift+letter bindings and retained explicit F1 through F12 bindings.
+  Replace the old ToggleKey line if you are keeping a customised INI.
+- Added shortcut tests, configuration examples, a technical reference and troubleshooting steps.
+- Frame rate drops during rotation remain a known issue.
+
 ## 0.1.0-dev.4
 
 - Added mouse rotation and tilt, double-click reset and a keyboard toggle.

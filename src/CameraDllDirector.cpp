@@ -38,10 +38,14 @@
 #include "StringViewUtil.h"
 #include <cmath>
 
+// Game notification IDs inherited from memo33. They identify events, not
+// executable addresses. Subscribe once per app and bind controls per city.
 static constexpr uint32_t kMessageCheatIssued = 0x230E27AC;
 static constexpr uint32_t kSC4MessagePostCityInit = 0x26D31EC1;
 static constexpr uint32_t kSC4MessagePreCityShutdown = 0x26D31EC2;
 
+// Preserve upstream's command and director identities. Running both DLLs
+// would give the game two owners of the same commands and camera state.
 static constexpr uint32_t kPitchAngleCheatID = 0x4A3A1EF5;
 static constexpr uint32_t kYawAngleCheatID = 0x6E88F96F;
 static constexpr uint32_t kCameraDllDirectorID = 0x23B41621;
@@ -60,6 +64,8 @@ namespace
 	}
 }
 
+// The game owns the framework and window. This director owns the input
+// subscription and registers the optional console commands for each city.
 class CameraDllDirector final : public cRZMessage2COMDirector
 {
 public:
@@ -124,7 +130,9 @@ public:
 		logger.WriteLine(LogLevel::Info, "Usage:\n  CameraYaw [angle] (defaults to 22.5)\n  CameraPitch [angle1] [angle2] .. [angle5] (defaults to previous zoom's pitch angle or game default)");
 	}
 
-	// parses a number of floats
+	// Token zero is the command name. An empty argument list resets that
+	// axis. Reject the entire request if any token has an invalid suffix
+	// or would introduce NaN or infinity into the camera transform.
 	bool ParseCheatString(const std::string_view& cheatString, std::vector<float_t>* values, size_t maxCount)
 	{
 		std::vector<std::string_view> arguments;
@@ -157,6 +165,8 @@ public:
 		std::vector<float> values;
 		if (!str || !ParseCheatString(str->ToChar(), &values, id == kYawAngleCheatID ? 1 : numZooms)) return;
 
+		// Start from the displayed angles so changing one axis preserves the
+		// other. SetAngles also stops any unfinished mouse movement.
 		Angles angles = input.Current();
 		if (id == kYawAngleCheatID) {
 			angles.yaw = values.empty() ? Angles{}.yaw : std::remainder(values.front(), 360.0f);
@@ -228,6 +238,8 @@ public:
 	bool OnStart(cIGZCOM*) override
 	{
 		const uint16_t gameVersion = versionDetection.GetGameVersion();
+		// Check the version first. Compatible reads build-specific addresses,
+		// which need not be mapped in any other release.
 		if (gameVersion == 641 && CameraView::Compatible())
 		{
 			cIGZFrameWork* const pFramework = RZGetFrameWork();

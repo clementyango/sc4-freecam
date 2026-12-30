@@ -7,10 +7,11 @@ Keep upstream history, console commands, licensing and third-party notices.
 
 ## Current status
 
-The local 0.1.0-dev.4 preview builds on Windows. The Steam test confirmed
+The local 0.1.0-dev.5 preview builds on Windows. Steam testing of dev.4 confirmed
 mouse rotation, tilt and the correction for scale changes during horizontal
-rotation. The log captured double-click reset and F8. Windows input tests
-cover the simulated focus and menu cases. The INI, original commands, build
+rotation. The log captured double-click reset and the former F8 toggle.
+The new Ctrl+Shift+F shortcut passed Windows input tests and still needs
+an in-game check. The INI, original commands, build
 script and preview packaging are in place. The CI workflow has yet to run.
 Native pan and zoom behaviour, building placement, all zoom levels, save
 thumbnails, sprite rendering and long sessions still need broader testing.
@@ -18,7 +19,7 @@ No release has been published.
 
 ## Milestones
 
-These are targets, not released versions. Prove live refresh in the game first.
+The milestones below are development targets. Live refresh was the first in-game test.
 
 | Target | Work and acceptance test |
 | --- | --- |
@@ -31,10 +32,10 @@ These are targets, not released versions. Prove live refresh in the game first.
 | 0.9 | Test a release candidate, finish documentation, automate builds where practical and prepare a local distribution archive. |
 | 1.0 | Release after in-game validation and explicit approval for publication. |
 
-## Proposed controls
+## Control goals
 
 - Drag the middle button horizontally to rotate, vertically to tilt, or diagonally for both.
-- Double-click the middle button to reset. Toggle with F8 subject to game conflicts.
+- Double-click the middle button to reset. Toggle with Ctrl+Shift+F to keep F8 available for exiting to the region.
 - Preserve right-drag pan, wheel zoom and arrow keys. Avoid interference with UI and tools.
 - Keep CameraYaw and CameraPitch. Provide optional SC4FreeCam.ini settings for
   enablement, sensitivity, inversion, limits, bindings, smoothing and diagnostics.

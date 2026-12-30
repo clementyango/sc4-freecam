@@ -6,6 +6,8 @@
 
 class cISC4View3DWin;
 
+// A short-lived reference to the current city's 3D view. Renderer and
+// camera pointers are borrowed and never cached across city transitions.
 class CameraView
 {
 public:
