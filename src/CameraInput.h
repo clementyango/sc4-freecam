@@ -4,6 +4,8 @@
 #include <optional>
 #include <Windows.h>
 
+// Owns one city window subscription and the gesture in progress. All calls
+// run on the thread that owns the game window, including timer callbacks.
 class CameraInput
 {
 public:
@@ -15,6 +17,7 @@ public:
 private:
 	static LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 	bool Handle(UINT msg, WPARAM key, LPARAM data);
+	bool HandleToggle(UINT msg, LPARAM data);
 	void Cancel();
 	void FinishDrag();
 	void Apply();
@@ -27,6 +30,7 @@ private:
 	HWND window = nullptr;
 	UINT_PTR timer = 0;
 	bool enabled = true;
+	bool toggleHeld = false;
 	bool dragging = false;
 	bool moved = false;
 	bool clicked = false;

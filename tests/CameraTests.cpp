@@ -56,11 +56,25 @@ int main()
 	std::ofstream(path) << "[Controls]\nRotateButton=Right\nToggleKey=F11\n[Camera]\n"
 		"MinimumPitch=80\nMaximumPitch=10\nRotationSensitivity=nan\nTiltSensitivity=1.2bad\nInvertVertical=true\n";
 	auto parsed = Configuration::Load(path);
-	assert(parsed.button == VK_RBUTTON && parsed.toggleKey == VK_F11);
+	assert(parsed.button == VK_RBUTTON && parsed.toggle.key == VK_F11 && !parsed.toggle.ctrlShift);
 	assert(parsed.minimum == 15 && parsed.maximum == 85);
 	assert(parsed.rotation == 0.25f && parsed.tilt == -0.15f);
 	std::filesystem::remove(path);
-	assert(Configuration::Load(path).enabled);
+	auto defaults = Configuration::Load(path);
+	assert(defaults.enabled && defaults.toggle.key == 'F' && defaults.toggle.ctrlShift);
+	auto shipped = Configuration::Load(std::filesystem::absolute("SC4FreeCam.ini"));
+	assert(shipped.toggle.key == 'F' && shipped.toggle.ctrlShift);
+	// Use separate files so Windows profile caching cannot hide changes.
+	for (auto key : {"ctrl+SHIFT+g", "F1", "F12", "Ctrl+F", "F", "Ctrl+Shift+FG", "F13"}) {
+		auto ini = path.parent_path() / (std::string("Shortcut-") + key + ".ini");
+		std::ofstream(ini) << "[Controls]\nToggleKey=" << key << "\n";
+		auto shortcut = Configuration::Load(ini).toggle;
+		std::filesystem::remove(ini);
+		std::string_view name(key);
+		if (name == "ctrl+SHIFT+g") assert(shortcut.key == 'G' && shortcut.ctrlShift);
+		else if (name == "F1" || name == "F12") assert(shortcut.key == (name == "F1" ? VK_F1 : VK_F12) && !shortcut.ctrlShift);
+		else assert(shortcut.key == 'F' && shortcut.ctrlShift);
+	}
 	InputTests();
 	std::cout << "Camera, input and configuration tests passed.\n";
 }

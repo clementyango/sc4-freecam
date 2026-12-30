@@ -61,11 +61,43 @@ void InputTests()
 	SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
 	mouse(WM_MBUTTONUP, 300, 150);
 	assert(frames == 2 && GetCapture() != hwnd);
-	SendMessageW(hwnd, WM_KEYDOWN, VK_F8, 0);
-	SendMessageW(hwnd, WM_KEYDOWN, VK_F8, 1L << 30);
+	// SetKeyboardState affects only this test thread's input queue.
+	BYTE saved[256]{};
+	assert(GetKeyboardState(saved));
+	auto modifiers = [](bool ctrl, bool shift, bool alt = false) {
+		BYTE state[256]{};
+		state[VK_CONTROL] = ctrl ? 0x80 : 0;
+		state[VK_SHIFT] = shift ? 0x80 : 0;
+		state[VK_MENU] = alt ? 0x80 : 0;
+		assert(SetKeyboardState(state));
+	};
+	auto press = [hwnd](int vk) {
+		SendMessageW(hwnd, WM_KEYDOWN, vk, 0);
+		SendMessageW(hwnd, WM_KEYUP, vk, 0);
+	};
+	modifiers(false, false);
+	press(VK_F8);
+	press('F');
+	modifiers(true, false);
+	press('F');
+	modifiers(false, true);
+	press('F');
+	modifiers(true, true, true);
+	press('F');
+	modifiers(true, true);
+	modal = true;
+	press('F');
+	modal = false;
+	assert(frames == 2);
+	SendMessageW(hwnd, WM_KEYDOWN, 'F', 0);
+	SendMessageW(hwnd, WM_KEYDOWN, 'F', 1L << 30);
+	modifiers(false, false);
+	SendMessageW(hwnd, WM_KEYUP, 'F', 0);
 	drag();
-	assert(drawn == Angles{});
-	SendMessageW(hwnd, WM_KEYDOWN, VK_F8, 0);
+	assert(frames == 3 && drawn == Angles{});
+	modifiers(true, true);
+	press('F');
+	assert(SetKeyboardState(saved));
 	drag();
 	assert(drawn.yaw == 47.5f);
 	mouse(WM_MBUTTONDOWN, 200, 200);
@@ -77,5 +109,18 @@ void InputTests()
 	int stopped = frames;
 	drag();
 	assert(frames == stopped);
+	// An explicit legacy binding still takes precedence over the new default.
+	Configuration legacy;
+	legacy.toggle = {VK_F11, false};
+	input.Start(hwnd, legacy);
+	modifiers(true, true);
+	press('F');
+	modifiers(false, false);
+	assert(frames == stopped);
+	press(VK_F11);
+	drag();
+	assert(frames == stopped + 1 && drawn == Angles{});
+	assert(SetKeyboardState(saved));
+	input.Stop();
 	DestroyWindow(hwnd);
 }

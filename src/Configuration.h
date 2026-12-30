@@ -1,6 +1,15 @@
 #pragma once
 #include <filesystem>
 
+// Letter shortcuts require both modifiers so plain typing still reaches the game.
+// A standalone function key is supported for existing custom configurations.
+struct ToggleShortcut
+{
+	int key = 'F';
+	bool ctrlShift = true;
+};
+
+// Read once per DLL load. The input layer takes a copy for each city.
 struct Configuration
 {
 	bool enabled = true;
@@ -10,7 +19,7 @@ struct Configuration
 	bool axisAssist = true;
 	bool doubleClickReset = true;
 	int button = 4; // VK_MBUTTON
-	int toggleKey = 0x77; // F8
+	ToggleShortcut toggle;
 	float rotation = 0.25f;
 	float tilt = 0.15f;
 	float minimum = 15;

@@ -17,11 +17,14 @@ void CameraInput::Start(HWND hwnd, const Configuration& settings)
 	Logger::GetInstance().WriteLine(LogLevel::Info, "City controls attached.");
 }
 
+// Both city exit and application shutdown call Stop. The view may already
+// be gone, so restore shared values without looking up a live camera here.
 void CameraInput::Stop()
 {
 	Cancel();
 	if (window) RemoveWindowSubclass(window, WindowProc, reinterpret_cast<UINT_PTR>(this));
 	window = nullptr;
+	toggleHeld = false;
 	if (changed && !CameraView::RestoreTables())
 		Logger::GetInstance().WriteLine(LogLevel::Error, "Failed to restore angle tables.");
 	motion = {};
@@ -30,6 +33,8 @@ void CameraInput::Stop()
 
 void CameraInput::FinishDrag()
 {
+	// ReleaseCapture can synchronously send WM_CAPTURECHANGED. Clear dragging
+	// first so finishing a normal drag does not also cancel its smoothing.
 	bool release = dragging && GetCapture() == window;
 	dragging = false;
 	if (release) ReleaseCapture();
@@ -55,6 +60,8 @@ void CameraInput::SetAngles(const Angles& angles)
 
 void CameraInput::Apply()
 {
+	// Apply may fail after updating one part of the camera. Keep cleanup
+	// armed until a successful reset has restored all stock values.
 	changed = true;
 	CameraView view;
 	if (!view.Apply(motion.angles, pivot)) {
@@ -73,6 +80,8 @@ void CameraInput::Apply()
 void CameraInput::Update()
 {
 	DWORD now = GetTickCount();
+	// A timer failure must still deliver the requested movement. Consume
+	// the full delta now because there will be no later smoothing tick.
 	if (motion.Advance(static_cast<float>(now - lastUpdate), timer ? config.smoothingMs : 0, CameraView().Zoom()))
 		Apply();
 	lastUpdate = now;
@@ -87,7 +96,29 @@ LRESULT CALLBACK CameraInput::WindowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM
 	auto self = reinterpret_cast<CameraInput*>(ref);
 	if (msg == WM_NCDESTROY) self->Stop();
 	else if (self->Handle(msg, key, data)) return 0;
+	// Unclaimed input continues through other subclasses and the game.
 	return DefSubclassProc(hwnd, msg, key, data);
+}
+
+bool CameraInput::HandleToggle(UINT msg, LPARAM data)
+{
+	// Pair the release with a consumed press, even when Ctrl or Shift came up
+	// first. Bit 30 records whether the key was already down (auto-repeat).
+	if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+		const bool consumed = toggleHeld;
+		toggleHeld = false;
+		return consumed;
+	}
+	if (data & (1L << 30)) return toggleHeld;
+	auto held = [](int vk) { return (GetKeyState(vk) & 0x8000) != 0; };
+	if (held(VK_CONTROL) != config.toggle.ctrlShift || held(VK_SHIFT) != config.toggle.ctrlShift ||
+		held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN) || CameraView().Modal()) return false;
+
+	toggleHeld = true;
+	enabled = !enabled;
+	if (!enabled) SetAngles({});
+	Logger::GetInstance().WriteLine(LogLevel::Info, enabled ? "FreeCam on" : "FreeCam off");
+	return true;
 }
 
 bool CameraInput::Handle(UINT msg, WPARAM key, LPARAM data)
@@ -95,14 +126,11 @@ bool CameraInput::Handle(UINT msg, WPARAM key, LPARAM data)
 	if (msg == WM_KILLFOCUS || msg == WM_CANCELMODE || (msg == WM_CAPTURECHANGED && dragging) ||
 		(msg == WM_ACTIVATEAPP && !key)) Cancel();
 
-	if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && key == static_cast<WPARAM>(config.toggleKey) && !CameraView().Modal()) {
-		if (msg == WM_KEYDOWN && !(data & (1L << 30))) {
-			enabled = !enabled;
-			if (!enabled) SetAngles({});
-			Logger::GetInstance().WriteLine(LogLevel::Info, enabled ? "FreeCam on" : "FreeCam off");
-		}
-		return true;
-	}
+	// Focus can move to another app before Windows delivers the key release.
+	if (msg == WM_KILLFOCUS || (msg == WM_ACTIVATEAPP && !key)) toggleHeld = false;
+	// Keep the shortcut available while mouse controls are off.
+	if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP) &&
+		key == static_cast<WPARAM>(config.toggle.key) && HandleToggle(msg, data)) return true;
 	if (!enabled) return false;
 	if (dragging && msg == WM_MOUSEWHEEL) return true;
 	if (msg == WM_MOUSEWHEEL || msg == WM_RBUTTONDOWN || msg == WM_KEYDOWN) {
@@ -130,6 +158,8 @@ bool CameraInput::Handle(UINT msg, WPARAM key, LPARAM data)
 			return true;
 		}
 		clicked = moved = horizontal = false;
+		// Pick once. Repeating the pick after every update would feed terrain
+		// rounding errors back into the next frame and move the orbit centre.
 		pivot = config.centerOrbit ? CameraView().Center() : std::nullopt;
 		if (config.logging && pivot) Logger::GetInstance().WriteLineFormatted(LogLevel::Debug,
 			"Orbit pivot %.2f %.2f %.2f", pivot->x, pivot->y, pivot->z);
@@ -146,6 +176,8 @@ bool CameraInput::Handle(UINT msg, WPARAM key, LPARAM data)
 	}
 	const auto dx = std::abs(pos.x - start.x);
 	const auto dy = std::abs(pos.y - start.y);
+	// Five client pixels separate a drag from click jitter. Prefer yaw
+	// when the initial motion is at least three times wider than tall.
 	if (!moved && std::max(dx, dy) >= 5) {
 		moved = true;
 		horizontal = config.axisAssist && dx >= 3 * dy;
@@ -158,6 +190,8 @@ bool CameraInput::Handle(UINT msg, WPARAM key, LPARAM data)
 		last = pos;
 		if (!timer) {
 			lastUpdate = GetTickCount();
+			// Coalesce mouse messages on the game thread. The requested
+			// 10 ms interval is a scheduling hint, not a frame rate.
 			timer = SetTimer(window, reinterpret_cast<UINT_PTR>(this), 10, nullptr);
 			if (!timer) Update();
 		}
