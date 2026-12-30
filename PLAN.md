@@ -5,6 +5,17 @@ Build a mouse-driven camera for SimCity 4 Deluxe 1.1.641, based on
 A player should be able to explore a city without typing a command.
 Keep upstream history, console commands, licensing and third-party notices.
 
+## Current status
+
+The local 0.1.0-dev.4 preview builds on Windows. The Steam test confirmed
+mouse rotation, tilt and the correction for scale changes during horizontal
+rotation. The log captured double-click reset and F8. Windows input tests
+cover the simulated focus and menu cases. The INI, original commands, build
+script and preview packaging are in place. The CI workflow has yet to run.
+Native pan and zoom behaviour, building placement, all zoom levels, save
+thumbnails, sprite rendering and long sessions still need broader testing.
+No release has been published.
+
 ## Milestones
 
 These are targets, not released versions. Prove live refresh in the game first.

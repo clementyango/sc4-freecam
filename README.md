@@ -1,70 +1,75 @@
-# 3D Camera DLL for SimCity 4
+# SC4 FreeCam
 
-Experience your cities from completely new angles.
+Rotate and tilt the camera in SimCity 4 Deluxe by dragging the mouse.
 
-## Features
+SC4 FreeCam is a fork of [memo33's 3D Camera DLL](https://github.com/memo33/sc4-3d-camera-dll).
+It keeps the original console commands and adds mouse controls.
 
-Activates two cheat codes that allow you to freely change the camera angles of the game.
-
-## System requirements
-
-- SimCity 4, version 1.1.641 (the digital release)
-  ([more info](https://community.simtropolis.com/forums/topic/762980-the-future-of-sc4-modding-the-matter-of-digital-vs-disc-and-windows-vs-macos-in-the-dll-era/))
-- Windows 10+ or Linux
+**Development preview 0.1.0-dev.4.** Test with a disposable city. See the
+[development plan](PLAN.md) for outstanding checks.
 
 ## Installation
 
-Copy the DLL into the top-level directory of either Plugins folder
-(place it directly in `<Documents>\SimCity 4\Plugins` or `<SC4 install folder>\Plugins`, not in a subfolder).
+Use the Windows digital edition of SimCity 4 Deluxe, version 1.1.641.
+The initial test platform is the Steam release on Windows.
 
-## Usage
+1. Close the game. Move any existing copy of memo33's camera DLL or an older FreeCam build outside both Plugins folders.
+2. [Build the plugin](docs/DEVELOPMENT.md) or extract a preview archive.
+3. Place `SC4FreeCam.dll` and `SC4FreeCam.ini` directly inside `Documents\SimCity 4\Plugins`.
+4. Launch the game and open a city.
 
-Open the cheat console with `CTRL + x` and enter the `CameraYaw` or `CameraPitch` cheats:
+Keep only one camera DLL installed. To uninstall, close the game and remove
+the FreeCam DLL and INI.
 
-- `CameraYaw <angle>` - set the azimuth angle (counter-clockwise)
-- `CameraYaw` - reset the angle to the default of 22.5 degree
-- `CameraPitch <angle>` - set the altitude angle for all zoom levels (range: 0.0 to 90.0 degree)
-- `CameraPitch <angle 1> .. <angle 5>` - set the altitude angle for zoom levels 1 to 5 individually
-- `CameraPitch` - reset the angles to the default for each zoom: 30°, 35°, 40°, 45°, 45°
+## Controls
 
-**Examples:**
-- top down view: `CameraPitch 85` and `CameraYaw 0`
-- isometric SC3k-style view: `CameraYaw 45`
+| Input | Action |
+| --- | --- |
+| Hold the scroll wheel and drag sideways | Rotate |
+| Hold the scroll wheel and drag up or down | Tilt |
+| Drag diagonally with the wheel held | Rotate and tilt together |
+| Double-click the wheel | Reset yaw and the five zoom pitches |
+| F8 | Toggle mouse controls. Switching off restores default angles. |
+| Right mouse, arrow keys and wheel scrolling | Original game pan and zoom controls outside a drag |
 
-Sometimes the effect only fully applies after changing zoom level or rotating the map, particularly on zooms 5 and 6.
+Start with a sideways stroke to keep tilt steady. Start diagonally for free
+movement on both axes. Release the wheel before scrolling to zoom.
 
-Graphical glitches may occur, especially with the more extreme angles.
+Adjust sensitivity, inversion, tilt limits, bindings and smoothing in
+[SC4FreeCam.ini](SC4FreeCam.ini). See the [settings guide](docs/CONFIGURATION.md)
+for ranges and defaults.
 
-To avoid rendering the region view of a city from a non-standard angle,
-use Fast-Save (hold ALT + press Save button) or reset the angles to the default values before saving.
+## Console commands
 
-## Troubleshooting
+Press Ctrl+X in a city. Angles are in degrees.
 
-The plugin should write a `.log` file in the folder containing the plugin.
-The log contains status information for the most recent run of the plugin.
+| Command | Result |
+| --- | --- |
+| `CameraYaw 45` | Set a 45-degree heading offset |
+| `CameraYaw` | Restore the 22.5-degree offset |
+| `CameraPitch 85` | Use a near-overhead view at every zoom |
+| `CameraPitch 30 35 40 45 50` | Set individual pitches for zooms 1 through 5 |
+| `CameraPitch` | Restore pitches of 30, 35, 40, 45 and 45 degrees |
 
-------------------------------------------------------------
-## Information for developers
+When given fewer than five pitches, the last value fills the remaining entries.
 
-### Building the plugin
+## Limitations and troubleshooting
 
-The DLL is compiled using `clang` as a cross-compiler.
-Check the [Makefile](Makefile) for details.
-```
-git submodule update --init
-make
-```
-The source code is mostly compatible with the MSVC compiler as well, but some tweaks may be needed for that.
+- Buildings can look distorted at unusual angles. The game uses pre-rendered building views.
+- Check for stale graphics at zooms 5 and 6. Try changing zoom if the scene does not fully refresh.
+- **Reset before saving** to keep the region thumbnail at its normal angle. The upstream workaround is to hold Alt when pressing Save for a fast save.
+- If nothing happens, check the game version, the plugin location and `SC4FreeCam.log` next to the DLL. Set `EnableLogging=true` and restart to record camera updates.
 
-### License
+## Development and credits
 
-This project is licensed under the terms of the GNU Lesser General Public License version 3.0.
-See [LICENSE.txt](LICENSE.txt) for more information.
+[Build and test guide](docs/DEVELOPMENT.md) · [Changelog](CHANGELOG.md) · [Plan](PLAN.md)
 
-#### 3rd party code
+Original camera implementation by [memo33](https://github.com/memo33).
+FreeCam development was assisted by OpenAI's GPT-6.3 Astra through Codex.
 
-- [gzcom-dll](https://github.com/nsgomez/gzcom-dll/tree/master) Located in the vendor folder, MIT License.
-- [Windows Implementation Library](https://github.com/microsoft/wil) MIT License
-- [SC4Fix](https://github.com/nsgomez/sc4fix) MIT License
-- [NAM-dll](https://github.com/NAMTeam/nam-dll) LGPL 3.0
-- [sc4-growify](https://github.com/0xC0000054/sc4-growify) MIT License
+Distributed under the [GNU Lesser General Public License v3.0](LICENSE.txt).
+See [third-party notices](Third%20Party%20Notices.txt) for attribution and licence details.
+
+- [gzcom-dll](https://github.com/nsgomez/gzcom-dll) and [Windows Implementation Library](https://github.com/microsoft/wil) (MIT)
+- [SC4Fix](https://github.com/nsgomez/sc4fix) and [sc4-growify](https://github.com/0xC0000054/sc4-growify) (MIT)
+- [NAM-dll](https://github.com/NAMTeam/nam-dll) (LGPL 3.0)
