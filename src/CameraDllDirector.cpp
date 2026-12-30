@@ -28,29 +28,15 @@
 #include "GZServPtrs.h"
 #include "cIGZCheatCodeManager.h"
 #include "cISC4App.h"
-#include "cISC43DRender.h"
-#include "cIGZWin.h"
-#include "cISC4View3DWin.h"
+#include "CameraInput.h"
+#include "CameraView.h"
 #include <Windows.h>
 #include "wil/resource.h"
 #include "wil/win32_helpers.h"
-#include <numbers>
 #include <vector>
 #include <string>
 #include "StringViewUtil.h"
-/* #include <iostream> */
-
-
-#ifdef __clang__
-#define NAKED_FUN __attribute__((naked))
-#else
-#define NAKED_FUN __declspec(naked)
-#endif
-
-
-static constexpr uint32_t kGZWin_WinSC4App = 0x6104489a;
-static constexpr uint32_t kGZWin_SC4View3DWin = 0x9a47b417;
-static constexpr uint32_t kGZIID_cISC4View3DWin = 0xFA47B3F9;
+#include <cmath>
 
 static constexpr uint32_t kMessageCheatIssued = 0x230E27AC;
 static constexpr uint32_t kSC4MessagePostCityInit = 0x26D31EC1;
@@ -60,37 +46,10 @@ static constexpr uint32_t kPitchAngleCheatID = 0x4A3A1EF5;
 static constexpr uint32_t kYawAngleCheatID = 0x6E88F96F;
 static constexpr uint32_t kCameraDllDirectorID = 0x23B41621;
 
-static constexpr std::string_view PluginLogFileName = "memo.3dcamera.log";
-
-static constexpr uint32_t yawAddress0 = 0x7ccb0a;
-static constexpr uint32_t yawAddress1 = 0xabcfc4;
-static constexpr uint32_t yawAddress2 = 0xabacb8;
-static constexpr uint32_t pitchAddress1 = 0xabcfd8;
-static constexpr uint32_t pitchAddress2 = 0xabaccc;
-
 static constexpr int numZooms = 5;
-static const float_t pitchRadDefault[numZooms] = {0.52359879f, 0.61086524f, 0.69813168f, 0.78539819f, 0.78539819f};
-static constexpr float_t yawRadDefault = -0.39269909;
-static constexpr float_t tol = 0.001;
 
 namespace
 {
-	float_t deg2rad(float_t deg)
-	{
-		// to avoid some graphical glitches at 0 and 90 degrees, we slightly offset the angle
-		if (-tol < deg && deg < tol) {
-			deg = 0 + tol;
-		} else if (90 - tol < deg && deg < 90 + tol) {
-			deg = 90 - tol;
-		}
-		return deg * (std::numbers::pi / 180);
-	}
-
-	float_t clip(float_t x, float_t xMin, float_t xMax)
-	{
-		return x < xMin ? xMin : (x > xMax ? xMax : x);
-	}
-
 	std::filesystem::path GetDllFolderPath()
 	{
 		wil::unique_cotaskmem_string modulePath = wil::GetModuleFileNameW(wil::GetModuleInstanceHandle());
@@ -99,36 +58,7 @@ namespace
 
 		return temp.parent_path();
 	}
-
-	void OverwriteMemoryFloat(void* address, float_t newValue)
-	{
-		static_assert(sizeof(float_t) == 4);  // 32 bit == 4 byte
-		DWORD oldProtect;
-		// Allow the executable memory to be written to.
-		THROW_IF_WIN32_BOOL_FALSE(VirtualProtect(
-			address,
-			sizeof(newValue),
-			PAGE_EXECUTE_READWRITE,
-			&oldProtect));
-
-		// Patch the memory at the specified address.
-		*((float_t*)address) = newValue;
-	}
-
-	typedef bool(__thiscall* pfn_cSC4CameraControl_UpdateCameraPosition)(cSC4CameraControl* pThis, uint32_t updateMode);
-
-	static pfn_cSC4CameraControl_UpdateCameraPosition UpdateCameraPosition = reinterpret_cast<pfn_cSC4CameraControl_UpdateCameraPosition>(0x7ccf80);
 }
-
-class cSC4CameraControl
-{
-	public:
-		void* vtable;
-		intptr_t unknown[0x45];
-		float_t yaw;
-		float_t pitch;
-};
-static_assert(offsetof(cSC4CameraControl, yaw) == 0x118);
 
 class CameraDllDirector final : public cRZMessage2COMDirector
 {
@@ -138,21 +68,21 @@ public:
 	{
 		std::filesystem::path dllFolderPath = GetDllFolderPath();
 
-		std::filesystem::path logFilePath = dllFolderPath;
-		logFilePath /= PluginLogFileName;
-
+		config = Configuration::Load(dllFolderPath / "SC4FreeCam.ini");
 		Logger& logger = Logger::GetInstance();
-		logger.Init(logFilePath, LogLevel::Error);
-		logger.WriteLogFileHeader("3D Camera DLL " PLUGIN_VERSION_STR);
+		logger.Init(dllFolderPath / "SC4FreeCam.log", config.logging ? LogLevel::Debug : LogLevel::Error);
+		logger.WriteLogFileHeader("SC4 FreeCam " PLUGIN_VERSION_STR);
 	}
 
-	uint32_t GetDirectorID() const
+	uint32_t GetDirectorID() const override
 	{
 		return kCameraDllDirectorID;
 	}
 
 	void PostCityInit()
 	{
+		input.Start(GetActiveWindow(), config);
+		if (!config.console) return;
 		Logger& logger = Logger::GetInstance();
 		cISC4AppPtr pSC4App;
 		if (pSC4App)
@@ -173,6 +103,8 @@ public:
 
 	void PreCityShutdown()
 	{
+		input.Stop();
+		if (!config.console) return;
 		cISC4AppPtr pSC4App;
 		if (pSC4App)
 		{
@@ -193,17 +125,17 @@ public:
 	}
 
 	// parses a number of floats
-	bool ParseCheatString(const std::string_view& cheatString, std::vector<float_t>* values, int maxCount)
+	bool ParseCheatString(const std::string_view& cheatString, std::vector<float_t>* values, size_t maxCount)
 	{
 		std::vector<std::string_view> arguments;
 		arguments.reserve(maxCount + 1);
 		StringViewUtil::Split(cheatString, ' ', arguments);
 
 		if (arguments.size() >= 1 && arguments.size() <= maxCount + 1) {
-			for (int i = 1; i < arguments.size(); i++) {
+			for (size_t i = 1; i < arguments.size(); i++) {
 				char* end = nullptr;
 				float_t arg = std::strtof(arguments[i].data(), &end);
-				if (end == arguments[i].data()) {
+				if (!std::isfinite(arg) || end != arguments[i].data() + arguments[i].size()) {
 					ShowUsage();
 					return false;
 				} else {
@@ -217,79 +149,33 @@ public:
 		}
 	}
 
-	template <typename F> void UseCameraControl(F&& callback)
+	void ProcessCheat(cIGZMessage2Standard* message)
 	{
-		cISC4AppPtr pSC4App;
-		if (pSC4App) {
-			cIGZWin* mainWindow = pSC4App->GetMainWindow();
-			if (mainWindow) {
-				cIGZWin* pParentWin = mainWindow->GetChildWindowFromID(kGZWin_WinSC4App);
-				if (pParentWin) {
-					cISC4View3DWin* pView3D = nullptr;
-					if (pParentWin->GetChildAs(kGZWin_SC4View3DWin, kGZIID_cISC4View3DWin, reinterpret_cast<void**>(&pView3D))) {
-						cISC43DRender* renderer = pView3D->GetRenderer();
-						if (renderer) {
-							cSC4CameraControl* cameraControl = renderer->GetCameraControl();
-							if (cameraControl) {
-								callback(cameraControl);
-							} else {
-								Logger& logger = Logger::GetInstance();
-								logger.WriteLine(LogLevel::Error, "Failed to obtain camera.");
-							}
-						}
-						pView3D->Release();
-					}
-				}
-			}
+		const auto id = static_cast<uint32_t>(message->GetData1());
+		if (!config.console || (id != kPitchAngleCheatID && id != kYawAngleCheatID)) return;
+		auto str = static_cast<cIGZString*>(message->GetVoid2());
+		std::vector<float> values;
+		if (!str || !ParseCheatString(str->ToChar(), &values, id == kYawAngleCheatID ? 1 : numZooms)) return;
+
+		Angles angles = input.Current();
+		if (id == kYawAngleCheatID) {
+			angles.yaw = values.empty() ? Angles{}.yaw : std::remainder(values.front(), 360.0f);
+		} else if (values.empty()) {
+			angles.pitch = Angles{}.pitch;
+		} else {
+			for (size_t i = 0; i < angles.pitch.size(); ++i)
+				angles.pitch[i] = std::clamp(values[std::min(i, values.size() - 1)], 1.0f, 89.999f);
 		}
+		input.SetAngles(angles);
 	}
 
-	void UpdateCamera()
+	bool PreAppShutdown() override
 	{
-		UseCameraControl([](cSC4CameraControl* cameraControl) {
-			uint32_t updateMode = 2;
-			UpdateCameraPosition(cameraControl, updateMode);
-		});
+		input.Stop();
+		return cRZCOMDllDirector::PreAppShutdown();
 	}
 
-	void ProcessCheat(cIGZMessage2Standard* pStandardMsg)
-	{
-		uint32_t cheatID = static_cast<uint32_t>(pStandardMsg->GetData1());
-		if (cheatID == kPitchAngleCheatID)
-		{
-			cIGZString* cheatStr = static_cast<cIGZString*>(pStandardMsg->GetVoid2());
-			std::vector<float_t> angles;
-			if (ParseCheatString(cheatStr->ToChar(), &angles, numZooms)) {
-				for (int i = 0; i < numZooms; i++) {
-					float_t pitchRad = angles.empty()
-						? pitchRadDefault[i]
-						: deg2rad(clip(i < angles.size() ? angles[i] : angles.back(), 1.0f, 90.0f-tol));  // for missing angles, re-use last angle
-					OverwriteMemoryFloat((void*)(pitchAddress1 + i*4), pitchRad);
-					OverwriteMemoryFloat((void*)(pitchAddress2 + i*4), pitchRad);
-				}
-				UpdateCamera();
-			}  // else invalid cheat arguments
-		}
-		else if (cheatID == kYawAngleCheatID)
-		{
-			cIGZString* cheatStr = static_cast<cIGZString*>(pStandardMsg->GetVoid2());
-			std::vector<float_t> angles;
-			if (ParseCheatString(cheatStr->ToChar(), &angles, 1)) {
-				float_t yawRad = angles.empty() ? yawRadDefault : -deg2rad(angles[0]);
-				UseCameraControl([yawRad](cSC4CameraControl* cameraControl) {
-					cameraControl->yaw = yawRad;
-				});
-				OverwriteMemoryFloat((void*)yawAddress0, yawRad);
-				for (int i = 0; i < 5; i++) {
-					OverwriteMemoryFloat((void*)(yawAddress1 + i*4), yawRad);
-					OverwriteMemoryFloat((void*)(yawAddress2 + i*4), yawRad);
-				}
-				UpdateCamera();
-			}  // else invalid cheat arguments
-		}
-	}
-
-	bool DoMessage(cIGZMessage2* pMsg)
+	bool DoMessage(cIGZMessage2* pMsg) override
 	{
 		cIGZMessage2Standard* pStandardMessage = static_cast<cIGZMessage2Standard*>(pMsg);
 		uint32_t msgType = pStandardMessage->GetType();
@@ -310,7 +196,7 @@ public:
 		return true;
 	}
 
-	bool PostAppInit()
+	bool PostAppInit() override
 	{
 		Logger& logger = Logger::GetInstance();
 		cIGZMessageServer2Ptr pMsgServ;
@@ -339,10 +225,10 @@ public:
 		return true;
 	}
 
-	bool OnStart(cIGZCOM* pCOM)
+	bool OnStart(cIGZCOM*) override
 	{
 		const uint16_t gameVersion = versionDetection.GetGameVersion();
-		if (gameVersion == 641)
+		if (gameVersion == 641 && CameraView::Compatible())
 		{
 			cIGZFrameWork* const pFramework = RZGetFrameWork();
 			if (pFramework->GetState() < cIGZFrameWork::kStatePreAppInit) {
@@ -356,7 +242,7 @@ public:
 			Logger& logger = Logger::GetInstance();
 			logger.WriteLineFormatted(
 				LogLevel::Error,
-				"Requires game version 641, found game version %d.",
+				"Requires build 641 and unmodified camera tables. Detected build %d.",
 				gameVersion);
 		}
 		return true;
@@ -365,6 +251,8 @@ public:
 private:
 
 	const SC4VersionDetection versionDetection;
+	Configuration config;
+	CameraInput input;
 };
 
 cRZCOMDllDirector* RZGetCOMDllDirector() {

@@ -98,31 +98,7 @@ namespace
 			nGameVersion = 0;
 		}
 
-		// Fall back to a less accurate detection mechanism
-		if (nGameVersion == 0)
-		{
-			uint8_t uSentinel = *(uint8_t*)0x6E5000;
-
-			switch (uSentinel)
-			{
-			case 0x8B:
-				nGameVersion = 610; // Can't distinguish from 613
-				break;
-			case 0xFF:
-				nGameVersion = 638;
-				break;
-			case 0x24:
-				nGameVersion = 640;
-				break;
-			case 0x0F:
-				nGameVersion = 641;
-				break;
-			default:
-				nGameVersion = 0;
-				break;
-			}
-		}
-
+		// Reject unknown executables before accessing any version-specific address.
 		return nGameVersion;
 	}
 }
